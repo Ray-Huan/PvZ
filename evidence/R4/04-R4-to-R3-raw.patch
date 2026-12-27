@@ -1,0 +1,62 @@
+diff --git R4/Assets/Courtyard.cs R3/Assets/Courtyard.cs
+index d6e95dc2722fa606b6ea8cdb1bf4ce8e9acfc7e5..ba1db65cef2d43ef799dc43567151986e279838d 100644
+--- R4/Assets/Courtyard.cs
++++ R3/Assets/Courtyard.cs
+@@ -293,7 +293,7 @@ namespace Garden {
+             }
+             var s=match.g;
+             if(card>=0&&(card<Game.Walker?!s.Packed(card):!s.ZombiePacked(card)))return;
+-            if(card>=0&&s.cd[card]>0){Tell(Game.Cards[card].name+" · 冷却中");return;}
++            if(card>=0&&s.cd[card]>0){Tell(Game.Cards[card].name+" · 冷却 "+Mathf.CeilToInt(s.cd[card]/10f)+" 秒");return;}
+             int need=s.Cost(card)*4-s.Money(card<6);
+             if(need>0){Tell("还差 "+Game.Amount(need)+(card<6?" 阳光":" 墓能"));return;}
+             held=0;selected=card;dragging=Input.GetMouseButtonDown(0)||Input.GetMouseButton(0);Play("select");
+diff --git R4/Assets/Views/Harbour.cs R3/Assets/Views/Harbour.cs
+index cd5b5a207c82addc7b2eff86206aa3e0af521c0a..faa33055b5de3d26a608164d1ae84eafdcf3a53b 100644
+--- R4/Assets/Views/Harbour.cs
++++ R3/Assets/Views/Harbour.cs
+@@ -420,7 +420,7 @@ namespace Garden {
+             var unit=Game.Cards[focus];
+             float x=cx-239;
+             B(x,520,478,82,Night,6,.80f);
+-            T(x+10,523,458,30,unit.name+"  ·  "+Price(price,focus),17,Cream,1,true);
++            T(x+10,523,458,30,unit.name+"  ·  "+Price(price,focus)+"  冷却 "+(price.Cooldown(focus)*.1f).ToString("0.#")+" 秒",17,Cream,1,true);
+             PkDeckDescription(new Rect(x+11,556,456,43),unit.desc,Cream);
+             Btn(prefix+"Save",cx-152,601,145,33,"保存卡组",()=>SavePkPreset(plant),Bark,16);
+             Btn(prefix+"Load",cx+7,601,145,33,"载入卡组",()=>LoadPkPreset(plant),book.HasPkPreset(plant)?Fern:Steel,16);
+diff --git R4/Assets/Views/Toolbar.cs R3/Assets/Views/Toolbar.cs
+index dbc7e986c721e3c8130325837da699e42225d87e..711fee3d6e2f6ac03e778a00381f098f6736e6f6 100644
+--- R4/Assets/Views/Toolbar.cs
++++ R3/Assets/Views/Toolbar.cs
+@@ -6,8 +6,7 @@ namespace Garden {
+         const int CardEdge=0x21311c,StoneEdge=0x828995,Evening=0xe7ecf7,Granite=0x292d35,Ash=0x484e59,Chalk=0xc8d1d9;
+         const int PrintTint=0xb9ffcc,PaperRim=0x9aa675,SeedStock=0xf4f6df,WindowLight=0xf9ffcf;
+         const int WindowEdge=0x6d8a4a,WindowRim=0xc3e8a5,WindowLine=0x779957,FeeRim=0x84945f;
+-        const int ShortInk=0xbf291a,ShortWash=0x3a4042;
+-        const float ShortOpacity=.24f;
++        const int ShortInk=0xbf291a;
+         const float TrayH=128,PlantTray=110,RackW=678,SlotW=86,SlotH=110,Pitch=90;
+         const float PacketStart=125,TrayEnd=13,MaxTrayWidth=964,PacketGap=4;
+         const float ToolGap=6,ToolInset=8,ToolWidth=94,SmallToolWidth=78;
+@@ -198,7 +197,6 @@ namespace Garden {
+             float shadow=Mathf.Min(32*q,(unit.right-unit.left)*scale*.96f);
+             Image(art.shadow,pic.center.x-shadow*.5f,pic.center.y+(unit.bottom-unit.top)*scale*.5f-3*q,shadow,4.2f*q,.5f);
+             Thumb(unit.key,pic.center.x,pic.center.y,limitW,limitH,hot||pick?(float)Now:-1);
+-            if(!afford)B(r.x,r.y,r.width,r.height,ShortWash,2.7f*q,ShortOpacity);
+             B(price.x,price.y,price.width,price.height,FeeRim,2.1f*q);
+             B(price.x+.7f*q,price.y+.7f*q,price.width-1.4f*q,price.height-1.4f*q,
+                 pick&&afford?Gold:FeePaper,1.6f*q);
+@@ -267,9 +265,10 @@ namespace Garden {
+                 }
+                 if(hot){
+                     int lack=4*g.Cost(c)-g.Money(plant);
+-                    hint=card.name+"   ·   "+card.desc;
+-                    if(g.cd[c]>0)hint+="   冷却中";
+-                    if(lack>0)hint+="   还差 "+Game.Amount(lack)+(plant?" 阳光":" 墓能");
++                    string state="冷却 "+(g.Cooldown(c)*.1f).ToString("0.#")+" 秒";
++                    if(g.cd[c]>0)state+="，剩 "+(g.cd[c]*.1f).ToString("0.0")+" 秒";
++                    else if(lack>0)state+="，还差 "+Game.Amount(lack)+(plant?" 阳光":" 墓能");
++                    hint=card.name+"   ·   "+card.desc+"   "+state;
+                 }
+             }
+             ToolTray(plant,y,slots);

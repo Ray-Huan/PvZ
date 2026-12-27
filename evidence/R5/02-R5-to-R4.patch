@@ -1,0 +1,235 @@
+diff --git Candidate/Assets/Checks/SlotProbe.cs R4/Assets/Checks/SlotProbe.cs
+index 944a389921522495efe804d96cd120e5d0f3d4de..0faf39e2f8f73d919410a54ff66eab67fcde3291 100644
+--- Candidate/Assets/Checks/SlotProbe.cs
++++ R4/Assets/Checks/SlotProbe.cs
+@@ -64,13 +64,6 @@ namespace Garden {
+             }
+             var dig=ToolSlot(0,0);var glove=ToolSlot(1,0);var menu=MenuRect(match.g.SeedSlots);
+             var mallet=ToolSlot(2,0);var barrow=ToolSlot(3,0);
+-            // This tray follows a fresh player start. The standalone study below remains inert.
+-            bool interactive=Application.isFocused&&trialFocus&&match.Live&&!match.paused&&match.HumanPlant
+-                &&match.g.defense&&!match.Metered&&panel==Sheet.None;
+-            var extra=zones.Where(z=>z.key=="mallet"||z.key=="barrow"||z.rect.Overlaps(mallet)||z.rect.Overlaps(barrow)).ToArray();
+-            bool toolBounds=interactive
+-                ?extra.Length==2&&extra.Any(z=>z.key=="mallet"&&z.rect==mallet)&&extra.Any(z=>z.key=="barrow"&&z.rect==barrow)
+-                :extra.Length==0;
+             AssertStep(dig.x>ClassicBankWidth&&dig.xMax<glove.x&&glove.xMax<=W&&
+                 Mathf.Max(dig.yMax,glove.yMax)+ShortcutGap+ShortcutH<=PlantTray&&
+                 glove.xMax<mallet.x&&mallet.xMax<barrow.x&&barrow.xMax<menu.x&&
+@@ -78,7 +71,8 @@ namespace Garden {
+                 menu.y>=0&&menu.yMax<=PlantTray&&menu.yMax<grass.y&&menu.Contains(ProbePoint(menu.center))&&
+                 Fits("主菜单",menu,BankMenuSize)&&Fits("快捷键：X",new Rect(0,0,dig.width,ShortcutH),ShortcutSize)&&
+                 Fits("快捷键：G",new Rect(0,0,glove.width,ShortcutH),ShortcutSize)&&
+-                toolBounds,"four tools clear upper-right menu, exact pickup zones only in the active trial");
++                !zones.Any(z=>z.rect.Overlaps(mallet)||z.rect.Overlaps(barrow)),
++                "four tools clear upper-right menu, last two have no hit zones");
+         }
+         void CheckForecast(int chapter){
+             var s=new Game(daySeeds[chapter],days[chapter],flags[chapter],true,ranks[chapter],sunPlan);
+diff --git Candidate/Assets/Courtyard.cs R4/Assets/Courtyard.cs
+index 3b0521c5fa04c10666d46dd1dd5964b7d48a1e92..d6e95dc2722fa606b6ea8cdb1bf4ce8e9acfc7e5 100644
+--- Candidate/Assets/Courtyard.cs
++++ R4/Assets/Courtyard.cs
+@@ -236,8 +236,6 @@ namespace Garden {
+                 if(r.deckFormat!=0){r.seeds=duelPlants.ToArray();r.zombieSeeds=duelZombies.ToArray();}
+             }
+             Enter(new Battle(store,link,r));
+-            // R5 验证资格只属于这次新开的玩家冒险，不从存档或进度推断解锁。
+-            if(match.g.defense&&match.HumanPlant&&!match.Metered)toolTrial=match;
+             roundSlotLimit=null;
+         }
+         void OpenRound(string id,bool resume){
+@@ -249,14 +247,12 @@ namespace Garden {
+             }catch{Tell("战报或存档已损坏，未启动对局");}
+         }
+         void Enter(Battle m){
+-            toolTrial=null;
+             mode=m.g.defense?Entrance.Defense:Entrance.Duel;
+             match=m;panel=m.paused?Sheet.GameMenu:Sheet.None;
+             CancelSelection();speedHeld=false;sim=0;begin=last=Now;noticeUntil=0;ResetEffects(m.g);
+         }
+         void Return(bool giveUp){
+             if(match!=null)match.Leave(giveUp);
+-            toolTrial=null;
+             panel=Sheet.None;match=null;CancelSelection();speedHeld=false;last=Now;
+             if(inSetup&&Defense)FitDeck();
+         }
+@@ -379,7 +375,6 @@ namespace Garden {
+             if(Input.GetKeyDown(KeyCode.Escape))BattleKey(KeyCode.Escape);
+             else if(Input.GetKeyDown(KeyCode.Space))BattleKey(KeyCode.Space);
+             if(panel==Sheet.None&&match!=null&&match.Live){
+-                ReadTrialKeys();
+                 if(Input.GetKeyDown(KeyCode.H))ChangeHealth();
+                 if(Input.GetKeyDown(KeyCode.X))Choose(-1);
+                 if(Input.GetKeyDown(KeyCode.G))Choose(Game.Glove);
+@@ -398,8 +393,6 @@ namespace Garden {
+             }
+         }
+         void OnApplicationFocus(bool focused){
+-            trialFocus=focused;
+-            trialKeysReady=false;
+             if(!focused){speedHeld=false;if(dragging||UsingTool)CancelSelection();}
+         }
+         void OnApplicationQuit(){Shut();}
+diff --git Candidate/Assets/Views/Equipment.cs R4/Assets/Views/Equipment.cs
+index 23d64393984f907b8f7746b800fe8ef74eee06d6..cca2a656e3762a81a8233785b88d4a2308daab60 100644
+--- Candidate/Assets/Views/Equipment.cs
++++ R4/Assets/Views/Equipment.cs
+@@ -4,47 +4,9 @@ namespace Garden {
+     public sealed partial class Courtyard {
+         int held;
+         double toolRefusedUntil;
+-        // 只用于界面选中态。不能当作 Move.card，也不能复用手套的 held 存放植物。
+-        const int MalletCursor=-5,BarrowCursor=-6;
+-        Battle toolTrial;
+-        bool trialFocus=true,trialKeysReady;
+-        bool HoldingTrialTool=>selected==MalletCursor||selected==BarrowCursor;
+-        bool UsingTool=>selected==Game.Glove||selected==Game.Shovel||HoldingTrialTool;
+-        bool CanLiftTrialTool {
+-            get{
+-#if GARDEN_TEST
+-                if(showTrayStudy)return false;
+-#endif
+-                return match!=null&&match==toolTrial&&match==drawnMatch&&drawnPanel==Sheet.None
+-                    &&match.g.defense&&match.HumanPlant&&!match.replay&&!match.Metered&&FieldInput
+-                    &&trialFocus&&Application.isFocused;
+-            }
+-        }
+-        void ToggleTrialTool(Battle owner,int tool){
+-            if(owner!=match||!CanLiftTrialTool||dragging)return;
+-            bool putDown=selected==tool;
+-            CancelSelection();
+-            if(putDown)return;
+-            selected=tool;
+-            Play("select");
+-        }
+-        void ReadTrialKeys(){
+-            if(!trialKeysReady||!CanLiftTrialTool)return;
+-            bool mallet=Input.GetKeyDown(KeyCode.J),barrow=Input.GetKeyDown(KeyCode.K);
+-            if(mallet==barrow||Input.GetMouseButton(0)||Input.GetMouseButton(1)
+-                ||Input.GetMouseButtonDown(0)||Input.GetMouseButtonDown(1))return;
+-            if(Input.GetKey(KeyCode.LeftControl)||Input.GetKey(KeyCode.RightControl)
+-                ||Input.GetKey(KeyCode.LeftAlt)||Input.GetKey(KeyCode.RightAlt)
+-                ||Input.GetKey(KeyCode.LeftShift)||Input.GetKey(KeyCode.RightShift)
+-                ||Input.GetKey(KeyCode.LeftCommand)||Input.GetKey(KeyCode.RightCommand)
+-                ||Input.GetKey(KeyCode.LeftWindows)||Input.GetKey(KeyCode.RightWindows))return;
+-            if(Input.GetKeyDown(KeyCode.Escape)||Input.GetKeyDown(KeyCode.Space)||Input.GetKeyDown(KeyCode.H)
+-                ||Input.GetKeyDown(KeyCode.X)||Input.GetKeyDown(KeyCode.G))return;
+-            for(int i=0;i<9;i++)if(Input.GetKeyDown(KeyCode.Alpha1+i))return;
+-            ToggleTrialTool(match,mallet?MalletCursor:BarrowCursor);
+-        }
++        bool UsingTool {get{return selected==Game.Glove||selected==Game.Shovel;}}
+         bool ToolActive=>UsingTool&&match!=null&&match.Live&&!match.paused&&!match.replay
+-            &&panel==Sheet.None&&(match.HumanPlant||match.HumanZombie)&&(!HoldingTrialTool||CanLiftTrialTool);
++            &&panel==Sheet.None&&(match.HumanPlant||match.HumanZombie);
+         Rect FieldBounds {get{return match.HumanZombie?new Rect(grass.x,grass.y,W-grass.x,grass.height):grass;}}
+         void CancelSelection(){selected=-3;held=0;dragging=false;toolRefusedUntil=0;}
+         Unit Target(Vector2 v){
+@@ -81,13 +43,6 @@ namespace Garden {
+             public bool Allowed=>reason=="";
+         }
+         ToolAim InspectTool(Vector2 v){
+-            // 工具拿放与战斗生效分开。不能把锤击映射到单格，或把暂存映射到移位。
+-            if(selected==MalletCursor)return new ToolAim{reason="锤子仅可拿放，暂不能敲击"};
+-            if(selected==BarrowCursor){
+-                var plantAtCursor=Target(v);
+-                return new ToolAim{source=plantAtCursor,reason=plantAtCursor==null
+-                    ?"手推车仅可拿放，暂不能装载":"手推车暂不能装载"+Game.Cards[plantAtCursor.card].name};
+-            }
+             bool plant=match.HumanPlant;
+             var s=match.g;
+             var u=held==0?Target(v):s.Own(plant,held);
+@@ -108,7 +63,6 @@ namespace Garden {
+             if(!ToolActive)return;
+             var aim=InspectTool(v);
+             if(!aim.Allowed){
+-                if(HoldingTrialTool){Tell(aim.reason);return;}
+                 if(held!=0&&aim.source==null){CancelSelection();Tell(aim.reason);}
+                 else toolRefusedUntil=Now+.18;
+                 return;
+@@ -133,7 +87,7 @@ namespace Garden {
+             }
+         }
+         void Selection(Game s,float t){
+-            if(selected==-3||HoldingTrialTool)return;
++            if(selected==-3)return;
+             var area=FieldBounds;
+             bool plant=match.HumanPlant;
+             bool inside=area.Contains(mouse);
+@@ -189,7 +143,6 @@ namespace Garden {
+             return g.revision==Game.NearestSun?"25 或 50 阳光（A 就近）":"25 或 50 阳光（B 向下）";
+         }
+         string SelectionTip(Game s){
+-            if(HoldingTrialTool)return InspectTool(mouse).reason+"   ·   右键或 Esc 放下工具";
+             bool plant=match.HumanPlant;
+             if(!UsingTool&&placementReason!="")return placementReason+"   ·   右键取消";
+             if(!UsingTool)return selected<0?"":Game.Cards[selected].name+(plant?" · 点击草坪种植":" · 选行后从马路入场")+" · 右键取消";
+diff --git Candidate/Assets/Views/ToolPointer.cs R4/Assets/Views/ToolPointer.cs
+index 7f8804a5a2d825c1bcfe138b5ade3388e8567f3c..ad0ec8ec3b90b9b6e3242c736ebc65342b811c81 100644
+--- Candidate/Assets/Views/ToolPointer.cs
++++ R4/Assets/Views/ToolPointer.cs
+@@ -13,13 +13,7 @@ namespace Garden {
+             return held!=0&&a!=null&&a.row==u.row&&Now>=toolRefusedUntil
+                 &&(match.HumanPlant?a.col==u.col:a.x==-1);
+         }
+-        void DrawTrialIcon(int tool,Vector2 center,float scale){
+-            bool mallet=tool==MalletCursor;
+-            float w=(mallet?80:91)*scale,h=(mallet?80:64)*scale;
+-            Image(art.pieces[mallet?"hud_mallet":"hud_barrow"],center.x-w/2,center.y-h/2+(mallet?0:4*scale),w,h);
+-        }
+         void DrawToolIcon(int tool,Vector2 center,float scale){
+-            if(tool==MalletCursor||tool==BarrowCursor){DrawTrialIcon(tool,center,scale);return;}
+             var matrix=GUI.matrix;
+             if(tool==Game.Shovel){
+                 RotateLocal(-47,center);
+@@ -64,11 +58,6 @@ namespace Garden {
+                 DrawToolIcon(selected,badge,.48f);
+                 return;
+             }
+-            if(HoldingTrialTool){
+-                var offset=new Vector2(mouse.x<W-72?36:-36,mouse.y<H-72?24:-24);
+-                DrawTrialIcon(selected,mouse+offset,.73f);
+-                return;
+-            }
+             var aim=InspectTool(mouse);
+             bool carrying=held!=0&&aim.source!=null;
+             // 指针仍指向原点击格。被占用时抬高手中的单位，露出格内现有角色。
+diff --git Candidate/Assets/Views/Toolbar.cs R4/Assets/Views/Toolbar.cs
+index 4ed15537e07ddc80be40527e2d65383446960c61..dbc7e986c721e3c8130325837da699e42225d87e 100644
+--- Candidate/Assets/Views/Toolbar.cs
++++ R4/Assets/Views/Toolbar.cs
+@@ -273,7 +273,7 @@ namespace Garden {
+                 }
+             }
+             ToolTray(plant,y,slots);
+-            if(plant&&g.defense)DrawAdventureTools(y,slots);
++            if(plant&&g.defense)DrawInactiveTools(y,slots);
+             if(g.defense&&canPlay){
+                 for(int i=0;i<2;i++){
+                     Rect r=ToolSlot(i,y,slots);
+@@ -299,22 +299,10 @@ namespace Garden {
+             }else if(index==1){
+                 float size=slot.width*zoom;
+                 Image(art.pieces["hud_mitt"],center.x-size*.5f,center.y-size*.5f,size,size);
++            }else if(index==2){
++                Image(art.pieces["hud_mallet"],center.x-40,slot.y,80,80);
+             }else{
+-                DrawTrialIcon(index==2?MalletCursor:BarrowCursor,center,1);
+-            }
+-        }
+-        void DrawAdventureTools(float y,int slots){
+-            bool active=CanLiftTrialTool;
+-            trialKeysReady=active&&GUIUtility.keyboardControl==0&&GUIUtility.hotControl==0;
+-            if(!active){DrawInactiveTools(y,slots);return;}
+-            var owner=match;
+-            for(int i=2;i<4;i++){
+-                Rect slot=ToolSlot(i,y,slots);
+-                int tool=i==2?MalletCursor:BarrowCursor;
+-                bool hot=slot.Contains(mouse),picked=selected==tool;
+-                DrawBankTool(slot,i,hot,picked);
+-                Hotspot(i==2?"mallet":"barrow",slot.x,slot.y,slot.width,slot.height,()=>ToggleTrialTool(owner,tool));
+-                if(hot)hint=(picked?"放下":"拿起")+(i==2?"锤子   ·   暂不能敲击":"手推车   ·   暂不能装载");
++                Image(art.pieces["hud_barrow"],center.x-45.5f,center.y-28,91,64);
+             }
+         }
+         void DrawInactiveTools(float y,int slots){

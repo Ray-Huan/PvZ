@@ -1,0 +1,4 @@
+# Preserve mixed original line endings, patch bytes and pinned model bridge hashes.
+* -text
+/*.md text eol=lf
+*.png binary
